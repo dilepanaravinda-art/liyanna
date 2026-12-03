@@ -168,3 +168,10 @@ The proposed ledger migration now includes a restricted reauthorization function
 Full CI run 44659085137 passed 261 application tests (142 Node + 119 Vitest), release checks, TypeScript, production build and runtime smoke. Browser run 44659085172 passed all five scenarios with synthetic authentication/RPC fixtures. SQL authorization tests use isolated PostgreSQL/PGlite; transport tests are injected and do not establish real partner acceptance.
 
 The SaaS remains on READY cloud review deployment dpl_91HBcgUxukWL1ncCQgutgdx8xKhx at https://liyanna-preview.vercel.app. See docs/FINBASE-SANDBOX-DISPATCH.md and docs/NEXT-PLAN.md for sandbox provisioning, real credential rotation/revocation checks and remaining issuance/trial gates. Financial posting remains disabled.
+
+
+## 3 December 2026 — actual isolated HTTPS acceptance
+
+A separate empty Neon sandbox and two dedicated Vercel projects were provisioned. Source/destination/preparation/dispatch schemas were installed only there. Restricted receiver and worker logins were tested. The actual cross-product HTTPS controller returned HTTP 200 with all 14 checks passing, including exact retry, payload conflict, credential rotation/revocation, mapping and source revocation, persisted receipts and denied worker direct access. Independent SQL verified one staged event and zero journals. No production database/main branch/delivery flag was changed. LIYANNA's production Supabase project remains ACTIVE_HEALTHY and its existing SaaS deployment remains READY.
+
+The harness is retained on the private FINBASE sandbox branch. It uses synthetic records, not real password sessions or verified issuance. Source ownership and posting authorization remain false. See docs/SANDBOX-ACCEPTANCE-2026-12-03.md and its evidence JSON for exact scope and remaining release gates.
