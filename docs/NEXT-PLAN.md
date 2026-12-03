@@ -10,6 +10,8 @@ Complete actual LIYANNA and FINBASE owner sign-in/recovery, verify source owners
 
 ## 2. Issuance and accounting controls
 
+Owner review consent now has an exact-snapshot approval/revocation implementation and audit UI; see FINBASE-OWNER-REVIEW-APPROVAL.md. This remains review-only and does not establish issuance, delivery permission or verified accounting mappings.
+
 Define when a draft becomes an issued invoice. Bind approval to exact document and mapping revisions; verify customer, income and tax accounts. Develop controlled posting/reversal and reconciliation only after those rules pass. Current events remain review-only and sourceOwnershipVerified=false, postingAuthorized=false.
 
 ## 3. Production-specific operations

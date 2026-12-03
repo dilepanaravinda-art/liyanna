@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 test("sign in, setup, save/reopen, download PDF and sign out", async ({ page }) => {
  const user = { id: "96e0bfb7-515e-4ff5-99bb-9ce9dac95983", aud: "authenticated", role: "authenticated", email: "trial@example.invalid", created_at: new Date().toISOString(), app_metadata: {}, user_metadata: {} };
  const jwt = [btoa(JSON.stringify({alg:"HS256",typ:"JWT"})),btoa(JSON.stringify({sub:user.id,exp:Math.floor(Date.now()/1000)+3600})), "test"].join(".");
- let destination:any=null;let reviewReceipt:any=null;
+ let destination:any=null;let reviewReceipt:any=null;let approval:any=null;
  await page.route("https://liyanna-browser-test.supabase.co/**", async route => {
    const path = new URL(route.request().url()).pathname;
    if(path.endsWith('/rpc/liyanna_finbase_destination')) {
@@ -17,6 +17,16 @@ test("sign in, setup, save/reopen, download PDF and sign out", async ({ page }) 
        destination={...destination,revision:destination.revision+1,status:input.p_action==='save'?'draft':'revoked',config:input.p_config??destination.config,updatedAt:new Date().toISOString()};
      }
      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(destination)});
+   }
+   if(path.endsWith('/rpc/liyanna_finbase_review_approval')) {
+    const input=route.request().postDataJSON();
+    if(!approval)approval={businessId:input.p_business,preparationId:input.p_preparation,status:'unapproved',history:[],postingAuthorized:false,issuanceVerified:false};
+    if(input.p_action!=='read'){
+     expect(input.p_confirmed).toBe(true);
+     const action=input.p_action==='approve'?'approved':'revoked';
+     approval={...approval,status:action,history:[...approval.history,{id:crypto.randomUUID(),action,actorId:user.id,recordedAt:new Date().toISOString()}]};
+    }
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(approval)});
    }
    if(path.endsWith('/rpc/liyanna_finbase_review')) {
     const input=route.request().postDataJSON();
@@ -99,6 +109,22 @@ test("sign in, setup, save/reopen, download PDF and sign out", async ({ page }) 
  await expect(page.getByText('Existing review event reused. Its ID and payload are unchanged.',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Reload review events',exact:true}).click();
  await expect(page.getByRole('button',{name:'Download review event INV-REVIEW-TEST',exact:true})).toBeVisible();
+ const approvalPanel=page.getByRole('group',{name:'Owner review approval INV-REVIEW-TEST',exact:true});
+ await approvalPanel.getByRole('button',{name:'Check approval INV-REVIEW-TEST',exact:true}).click();
+ const approve=approvalPanel.getByRole('button',{name:'Approve review INV-REVIEW-TEST',exact:true});
+ await expect(approve).toBeDisabled();
+ await approvalPanel.getByRole('checkbox').check();await approve.click();
+ await expect(approvalPanel.getByText('approved',{exact:true})).toBeVisible();
+ await expect(approvalPanel.getByRole('checkbox')).not.toBeChecked();
+ await page.getByRole('button',{name:'Reload review events',exact:true}).click();
+ await approvalPanel.getByRole('button',{name:'Check approval INV-REVIEW-TEST',exact:true}).click();
+ await expect(approvalPanel.getByText('approved',{exact:true})).toBeVisible();
+ const revoke=approvalPanel.getByRole('button',{name:'Revoke review approval INV-REVIEW-TEST',exact:true});
+ await expect(revoke).toBeDisabled();await approvalPanel.getByRole('checkbox').check();await revoke.click();
+ await expect(approvalPanel.getByText('revoked',{exact:true})).toBeVisible();
+ await expect(approvalPanel.getByRole('checkbox')).toHaveCount(0);
+ expect(approval.history.map((entry:any)=>entry.action)).toEqual(['approved','revoked']);
+ expect(approval.postingAuthorized).toBe(false);expect(approval.issuanceVerified).toBe(false);
  await page.getByRole('button',{name:'Revoke saved destination',exact:true}).click();
  await expect(page.getByText('Destination revoked · Version 3',{exact:true})).toBeVisible();
  expect(destination.postingAuthorized).toBe(false);

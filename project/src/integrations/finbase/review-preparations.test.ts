@@ -19,7 +19,7 @@ describe('persisted draft-contract review preparations',()=>{
    create table public.liyanna_customers(business_id uuid,id uuid,payload jsonb,primary key(business_id,id));
    create function liyanna_private.scope(b uuid) returns text language sql stable security definer set search_path='' as $$select case when owner_id=auth.uid() then 'owner' else 'all' end from public.liyanna_businesses where id=b and auth.uid() is not null$$;
    grant usage on schema liyanna_private to authenticated;grant execute on function liyanna_private.scope(uuid) to authenticated;`);
-  for(const name of ['20261119100000_finbase_review_destinations.sql','20261119110000_finbase_review_preparations.sql','20261120090000_finbase_dispatch_ledger.sql'])await db.exec(readFileSync(new URL('../../../../database/migrations/'+name,import.meta.url),'utf8'));
+  for(const name of ['20261119100000_finbase_review_destinations.sql','20261119110000_finbase_review_preparations.sql','20261120090000_finbase_dispatch_ledger.sql','20261203100000_finbase_owner_review_approval.sql'])await db.exec(readFileSync(new URL('../../../../database/migrations/'+name,import.meta.url),'utf8'));
  },30000);
  beforeEach(async()=>{
   await db.exec('reset role');const ws=emptyWorkspace();bid=ws.business.id;cid=crypto.randomUUID();ws.business.currency='LKR';
@@ -107,6 +107,79 @@ describe('persisted draft-contract review preparations',()=>{
   await finish({status:'retry',code:'NETWORK_OR_TIMEOUT',postingAuthorized:false});
   expect((await claim()).status).toBe('waiting');
   await expect(finish({status:'blocked',code:'CREDENTIAL_REQUIRED',postingAuthorized:false})).rejects.toThrow(/dispatch_result_conflict/);
+ });
+
+ describe('owner approval of exact review snapshots',()=>{
+  async function approval(id:string,action='read',confirmed=true,business=bid){return (await db.query<{result:any}>('select public.liyanna_finbase_review_approval($1,$2,$3,$4) result',[business,id,action,confirmed])).rows[0].result;}
+  it('requires confirmation and retains one approval on exact retries',async()=>{
+   const id=(await prepare()).receipt.id;
+   expect((await approval(id)).status).toBe('unapproved');
+   await expect(approval(id,'approve',false)).rejects.toThrow(/confirmation_required/);
+   const saved=await approval(id,'approve');
+   expect(saved).toMatchObject({businessId:bid,preparationId:id,status:'approved',postingAuthorized:false,issuanceVerified:false});
+   expect(saved.history).toHaveLength(1);expect(saved.history[0].actorId).toBe(owner);
+   expect(await approval(id,'approve')).toEqual(saved);expect(await approval(id)).toEqual(saved);
+  });
+  it('blocks approval after document payload changes without a revision increment',async()=>{
+   const id=(await prepare()).receipt.id;await approval(id,'approve');
+   await mutate(d=>{d.items[0].rate='999';});
+   expect((await approval(id)).status).toBe('stale');
+   await expect(approval(id,'approve')).rejects.toThrow(/approval_stale/);
+   expect((await approval(id)).history).toHaveLength(1);
+  });
+  it('invalidates approval after customer changes even outside matched name/email/phone',async()=>{
+   const id=(await prepare()).receipt.id;await approval(id,'approve');
+   await db.exec('reset role');await db.query("update public.liyanna_customers set payload=payload||$3::jsonb where business_id=$1 and id=$2",[bid,cid,JSON.stringify({notes:"changed"})]);await user(owner);
+   expect((await approval(id)).status).toBe('stale');await expect(approval(id,'approve')).rejects.toThrow(/approval_stale/);
+  });
+  it('requires a matching address before the first approval',async()=>{
+   const id=(await prepare()).receipt.id;
+   await db.exec('reset role');await db.query("update public.liyanna_customers set payload=payload||$3::jsonb where business_id=$1 and id=$2",[bid,cid,JSON.stringify({address:"Other address"})]);await user(owner);
+   await expect(approval(id,'approve')).rejects.toThrow(/approval_stale/);
+  });
+  it('invalidates approval after destination revision or revocation changes',async()=>{
+   const id=(await prepare()).receipt.id;await approval(id,'approve');
+   await db.query('select public.liyanna_finbase_destination($1,$2,1,$3::jsonb,true)',[bid,'save',JSON.stringify(config)]);
+   expect((await approval(id)).status).toBe('stale');
+   await db.query('select public.liyanna_finbase_destination($1,$2,2)',[bid,'revoke']);
+   await expect(approval(id,'approve')).rejects.toThrow(/approval_stale/);
+  });
+  it('retains permanent revocation, including retries and stale source',async()=>{
+   const id=(await prepare()).receipt.id;await approval(id,'approve');await mutate(d=>{d.items[0].rate='999';});
+   await expect(approval(id,'revoke',false)).rejects.toThrow(/confirmation_required/);
+   const revoked=await approval(id,'revoke');expect(revoked.status).toBe('revoked');expect(revoked.history.map((h:any)=>h.action)).toEqual(['approved','revoked']);
+   expect(await approval(id,'revoke')).toEqual(revoked);
+   await expect(approval(id,'approve')).rejects.toThrow(/approval_revoked/);
+  });
+  it('denies staff, other owners, foreign preparation IDs and anonymous access',async()=>{
+   const id=(await prepare()).receipt.id;await approval(id,'approve');
+   await db.exec('reset role');const otherBusiness=crypto.randomUUID();await db.query('insert into public.liyanna_businesses values($1,$2)',[otherBusiness,staff]);
+   await user(staff);await expect(approval(id)).rejects.toThrow(/owner_required/);
+   await expect(approval(id,'read',true,otherBusiness)).rejects.toThrow(/preparation_required/);
+   expect((await db.query('select * from public.liyanna_finbase_review_approvals')).rows).toHaveLength(0);
+   await user('','anon');await expect(approval(id)).rejects.toThrow(/permission denied/);
+  });
+  it('denies direct insert/update/delete to authenticated and worker identities',async()=>{
+   const id=(await prepare()).receipt.id;await approval(id,'approve');
+   for(const role of ['authenticated','liyanna_review_dispatcher']){
+    await db.exec('reset role;set role '+role);
+    await expect(db.query("insert into public.liyanna_finbase_review_approvals(business_id,preparation_id,action,actor_id) values($1,$2,'revoked',$3)",[bid,id,owner])).rejects.toThrow(/permission denied/);
+    await expect(db.exec("update public.liyanna_finbase_review_approvals set actor_id=gen_random_uuid()")).rejects.toThrow(/permission denied/);
+    await expect(db.exec('delete from public.liyanna_finbase_review_approvals')).rejects.toThrow(/permission denied/);
+   }
+  });
+  it('invalidates a prior owner approval after business ownership changes',async()=>{
+   const id=(await prepare()).receipt.id;await approval(id,'approve');
+   await db.exec('reset role');await db.query('update public.liyanna_businesses set owner_id=$1 where id=$2',[staff,bid]);await user(staff);
+   expect((await approval(id)).status).toBe('stale');await expect(approval(id,'approve')).rejects.toThrow(/approval_stale/);
+   expect((await approval(id,'revoke')).status).toBe('revoked');
+  });
+  it('rejects malformed action, unknown preparations and revocation before approval',async()=>{
+   const id=(await prepare()).receipt.id;
+   await expect(approval(id,'post')).rejects.toThrow(/invalid_approval_action/);
+   await expect(approval(crypto.randomUUID())).rejects.toThrow(/preparation_required/);
+   await expect(approval(id,'revoke')).rejects.toThrow(/approval_required/);
+  });
  });
 
 });

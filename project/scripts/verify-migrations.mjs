@@ -11,6 +11,7 @@ export const MIGRATION_ORDER = Object.freeze([
   '20261119100000_finbase_review_destinations.sql',
   '20261119110000_finbase_review_preparations.sql',
   '20261120090000_finbase_dispatch_ledger.sql',
+  '20261203100000_finbase_owner_review_approval.sql',
 ]);
 export function inspectMigrations(directory) {
   const actual = readdirSync(directory).filter(name => name.endsWith('.sql')).sort();
