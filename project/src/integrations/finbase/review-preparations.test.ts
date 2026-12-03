@@ -19,12 +19,12 @@ describe('persisted draft-contract review preparations',()=>{
    create table public.liyanna_customers(business_id uuid,id uuid,payload jsonb,primary key(business_id,id));
    create function liyanna_private.scope(b uuid) returns text language sql stable security definer set search_path='' as $$select case when owner_id=auth.uid() then 'owner' else 'all' end from public.liyanna_businesses where id=b and auth.uid() is not null$$;
    grant usage on schema liyanna_private to authenticated;grant execute on function liyanna_private.scope(uuid) to authenticated;`);
-  for(const name of ['20261119100000_finbase_review_destinations.sql','20261119110000_finbase_review_preparations.sql','20261120090000_finbase_dispatch_ledger.sql','20261203100000_finbase_owner_review_approval.sql'])await db.exec(readFileSync(new URL('../../../../database/migrations/'+name,import.meta.url),'utf8'));
+  for(const name of ['20261119100000_finbase_review_destinations.sql','20261119110000_finbase_review_preparations.sql','20261120090000_finbase_dispatch_ledger.sql','20261203100000_finbase_owner_review_approval.sql','20261203110000_invoice_issuance_records.sql'])await db.exec(readFileSync(new URL('../../../../database/migrations/'+name,import.meta.url),'utf8'));
  },30000);
  beforeEach(async()=>{
-  await db.exec('reset role');const ws=emptyWorkspace();bid=ws.business.id;cid=crypto.randomUUID();ws.business.currency='LKR';
+  await db.exec('reset role');const ws=emptyWorkspace();bid=ws.business.id;cid=crypto.randomUUID();ws.business.currency='LKR';ws.business.name='Review business';
   doc=blankDocument(ws.business,'invoice','INV-REVIEW');doc.revision=1;doc.customer={name:'Review customer',email:'review@example.invalid',phone:'',address:''};
-  doc.items[0].quantity='2';doc.items[0].rate='125.50';doc.discount='10';doc.discountKind='percent';doc.tax='18';
+  doc.items[0].description='Review service';doc.items[0].quantity='2';doc.items[0].rate='125.50';doc.discount='10';doc.discountKind='percent';doc.tax='18';
   await db.query('insert into public.liyanna_businesses values($1,$2)',[bid,owner]);
   await db.query('insert into public.liyanna_documents values($1,$2,$3,$4::jsonb)',[bid,doc.id,'invoice',JSON.stringify(doc)]);
   await db.query('insert into public.liyanna_customers values($1,$2,$3::jsonb)',[bid,cid,JSON.stringify({id:cid,businessId:bid,...doc.customer})]);
@@ -179,6 +179,110 @@ describe('persisted draft-contract review preparations',()=>{
    await expect(approval(id,'post')).rejects.toThrow(/invalid_approval_action/);
    await expect(approval(crypto.randomUUID())).rejects.toThrow(/preparation_required/);
    await expect(approval(id,'revoke')).rejects.toThrow(/approval_required/);
+  });
+ });
+
+ describe('immutable application invoice issuance',()=>{
+  async function consent(id:string,action='approve'){return (await db.query<{result:any}>('select public.liyanna_finbase_review_approval($1,$2,$3,true) result',[bid,id,action])).rows[0].result;}
+  async function issuance(id:string,action='read',confirmed=true,issued:string|null=null,reason:string|null=null,business=bid){return (await db.query<{result:any}>('select public.liyanna_invoice_issuance($1,$2,$3,$4,$5,$6) result',[business,id,action,confirmed,issued,reason])).rows[0].result;}
+  it('requires an explicit issuance confirmation and a current owner approval',async()=>{
+   const id=(await prepare()).receipt.id;
+   expect((await issuance(id)).status).toBe('not_issued');
+   await expect(issuance(id,'issue',false)).rejects.toThrow(/confirmation_required/);
+   await expect(issuance(id,'issue')).rejects.toThrow(/current_owner_approval_required/);
+   await consent(id);await consent(id,'revoke');await expect(issuance(id,'issue')).rejects.toThrow(/current_owner_approval_required/);
+  });
+  it('records exact source and totals with one identity across issue retries',async()=>{
+   await mutate(d=>{d.notes='සිංහල · தமிழ்';});
+   const id=(await prepare()).receipt.id;await consent(id);const first=await issuance(id,'issue');
+   expect(first).toMatchObject({status:'issued',postingAuthorized:false,customerDeliveryVerified:false});
+   expect(first.record).toMatchObject({preparationId:id,documentId:doc.id,documentRevision:1,documentNumber:doc.number,issuedBy:owner,void:null});
+   expect(JSON.parse(first.record.sourceCanonical)).toEqual(doc);expect(first.record.event.total).toBe('266.56');
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(first.record.sourceCanonical));
+   expect(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')).toBe(first.record.sourceSha256);
+   expect(await issuance(id,'issue')).toEqual(first);expect(await issuance(id)).toEqual(first);
+  });
+  it('retains the immutable issued record after source edits, consent revocation and deletion',async()=>{
+   const id=(await prepare()).receipt.id;await consent(id);const first=await issuance(id,'issue');
+   await mutate(d=>{d.items[0].rate='999';});await consent(id,'revoke');
+   expect(await issuance(id)).toEqual(first);expect(await issuance(id,'issue')).toEqual(first);
+   await db.exec('reset role');await db.query('delete from public.liyanna_documents where business_id=$1 and id=$2',[bid,doc.id]);await user(owner);
+   expect(await issuance(id)).toEqual(first);
+  });
+  it('rejects stale source approval and incomplete invoice descriptions',async()=>{
+   const id=(await prepare()).receipt.id;await consent(id);await mutate(d=>{d.items[0].rate='999';});
+   await expect(issuance(id,'issue')).rejects.toThrow(/current_owner_approval_required/);
+   await mutate(d=>{d.revision=2;d.items[0].description='';});const next=(await prepare(2)).receipt.id;await consent(next);
+   await expect(issuance(next,'issue')).rejects.toThrow(/invalid_issuance_source/);
+  });
+  it('blocks a second issued revision of the same invoice, including after voiding',async()=>{
+   const id=(await prepare()).receipt.id;await consent(id);const first=await issuance(id,'issue');
+   await issuance(id,'void',true,first.record.id,'Corrected by a new invoice');
+   await mutate(d=>{d.revision=2;d.items[0].rate='999';});const next=(await prepare(2)).receipt.id;await consent(next);
+   expect((await issuance(next)).record.id).toBe(first.record.id);
+   await expect(issuance(next,'issue')).rejects.toThrow(/invoice_already_issued/);
+  });
+  it('reserves issued invoice numbers even when a different document ID reuses one',async()=>{
+   const id=(await prepare()).receipt.id;await consent(id);await issuance(id,'issue');
+   await db.exec('reset role');doc={...doc,id:crypto.randomUUID()};await db.query('insert into public.liyanna_documents values($1,$2,$3,$4::jsonb)',[bid,doc.id,'invoice',JSON.stringify(doc)]);await user(owner);
+   const next=(await prepare()).receipt.id;await consent(next);
+   await expect(issuance(next,'issue')).rejects.toThrow(/invoice_number_already_issued/);
+  });
+  it('requires the exact issuance ID, a reason and a separate confirmation for voiding',async()=>{
+   const id=(await prepare()).receipt.id;await consent(id);const issued=(await issuance(id,'issue')).record.id;
+   await expect(issuance(id,'void',false,issued,'Corrected')).rejects.toThrow(/confirmation_required/);
+   await expect(issuance(id,'void',true,crypto.randomUUID(),'Corrected')).rejects.toThrow(/issued_invoice_required/);
+   for(const reason of [null,'','ab','x'.repeat(501)])await expect(issuance(id,'void',true,issued,reason)).rejects.toThrow(/void_reason_required/);
+   const result=await issuance(id,'void',true,issued,' Corrected invoice ');
+   expect(result.status).toBe('voided');expect(result.record.void.reason).toBe('Corrected invoice');
+   expect(await issuance(id,'void',true,issued,'Corrected invoice')).toEqual(result);
+   expect(await issuance(id,'issue')).toEqual(result);
+   await expect(issuance(id,'void',true,issued,'Another reason')).rejects.toThrow(/void_reason_conflict/);
+  });
+  it('denies staff, foreign owners, anonymous callers and direct history mutations',async()=>{
+   const id=(await prepare()).receipt.id;await consent(id);await issuance(id,'issue');
+   await user(staff);await expect(issuance(id)).rejects.toThrow(/owner_required/);
+   expect((await db.query('select * from public.liyanna_invoice_issuances')).rows).toHaveLength(0);
+   await db.exec('reset role');const other=crypto.randomUUID();await db.query('insert into public.liyanna_businesses values($1,$2)',[other,staff]);await user(staff);
+   await expect(issuance(id,'read',true,null,null,other)).rejects.toThrow(/preparation_required/);
+   for(const role of ['authenticated','liyanna_review_dispatcher']){
+    await db.exec('reset role;set role '+role);
+    for(const table of ['liyanna_invoice_issuances','liyanna_invoice_voids']){
+     await expect(db.exec('insert into public.'+table+' default values')).rejects.toThrow(/permission denied/);
+     await expect(db.exec('update public.'+table+' set business_id=gen_random_uuid()')).rejects.toThrow(/permission denied/);
+     await expect(db.exec('delete from public.'+table)).rejects.toThrow(/permission denied/);
+    }
+   }
+   await user('','anon');await expect(issuance(id)).rejects.toThrow(/permission denied/);
+  });
+  it('permits a new owner to void historical issuance without altering its original actor',async()=>{
+   const id=(await prepare()).receipt.id;await consent(id);const first=await issuance(id,'issue');
+   await db.exec('reset role');await db.query('update public.liyanna_businesses set owner_id=$1 where id=$2',[staff,bid]);await user(staff);
+   const result=await issuance(id,'void',true,first.record.id,'Owner correction');
+   expect(result.record.issuedBy).toBe(owner);expect(result.record.void.voidedBy).toBe(staff);
+  });
+  it('pages all issuance history without source bodies, including after source removal',async()=>{
+   for(let i=0;i<22;i++){
+    await db.exec('reset role');doc={...doc,id:crypto.randomUUID(),number:'INV-HISTORY-'+i};
+    await db.query('insert into public.liyanna_documents values($1,$2,$3,$4::jsonb)',[bid,doc.id,'invoice',JSON.stringify(doc)]);await user(owner);
+    const id=(await prepare()).receipt.id;await consent(id);await issuance(id,'issue');
+   }
+   await db.exec('reset role');await db.query('delete from public.liyanna_documents where business_id=$1',[bid]);await user(owner);
+   const page=async(before:string|null=null,id:string|null=null)=>(await db.query<{result:any}>('select public.liyanna_invoice_issuance_history($1,$2,$3) result',[bid,before,id])).rows[0].result;
+   const first=await page();expect(first.records).toHaveLength(20);expect(first.postingAuthorized).toBe(false);
+   expect(JSON.stringify(first)).not.toContain('sourceCanonical');expect(JSON.stringify(first)).not.toContain('sourceSha256');
+   const next=await page(first.nextCursor.issuedAt,first.nextCursor.id);expect(next.records).toHaveLength(2);expect(next.nextCursor).toBeNull();
+   expect(new Set([...first.records,...next.records].map((r:any)=>r.id)).size).toBe(22);
+   await expect(page(first.nextCursor.issuedAt,null)).rejects.toThrow(/invalid_history_cursor/);
+   await user(staff);await expect(page()).rejects.toThrow(/owner_required/);
+   await user('','anon');await expect(page()).rejects.toThrow(/permission denied/);
+  });
+  it('rejects unknown preparations, unsupported actions and unexpected arguments',async()=>{
+   const id=(await prepare()).receipt.id;
+   await expect(issuance(crypto.randomUUID())).rejects.toThrow(/preparation_required/);
+   await expect(issuance(id,'post')).rejects.toThrow(/invalid_issuance_action/);
+   await expect(issuance(id,'read',true,null,'unexpected')).rejects.toThrow(/invalid_issuance_action/);
+   await expect(issuance(id,'void',true,crypto.randomUUID(),'Reason')).rejects.toThrow(/issued_invoice_required/);
   });
  });
 

@@ -1,0 +1,23 @@
+# Invoice issuance records — 3 December 2026
+
+## Behaviour
+
+The owner explicitly checks an invoice's issuance status, then separately confirms issuance of an approved cloud review snapshot. The database locks the business, rechecks current owner consent and exact source/customer/destination snapshots, and records the immutable invoice, approval reference, exact destination revision, totals, original actor and issuance timestamp. It requires a business name and item descriptions. A working draft can still be edited or removed; its issued snapshot remains available independently. Corrections require a new invoice ID and number. Both document IDs and issued numbers are permanently unique within the business, including after voiding.
+
+Retries of the original issuance return its original identity and snapshot even after later draft edits, approval revocation or voiding. A retry cannot issue a new revision of that document. Voiding requires a separate confirmation, the exact issuance ID and a 3–500 character reason. It appends an immutable void record. Exact void retries reuse it; different reasons conflict. There is no unvoid or reissue of the same invoice. The current owner can void an earlier owner's issuance while retaining both actors.
+
+In Integrations → Cloud review events, each prepared invoice has separate review approval and issuance controls. The Issued invoice history section has independent 20-record cursor pages, so old issued records remain discoverable after the review inbox's 30-row window moves or a working draft is deleted. List responses contain summaries, not full source bodies. Open a record, check its status and download its retained JSON snapshot. A void does not recall a customer copy or reverse an accounting entry.
+
+## Integrity and access
+
+The database stores the exact UTF-8 source JSON text at issuance, capped at 5 MB, plus its SHA-256 digest. A database check enforces the digest; the client independently verifies it before displaying or downloading a record. Keeping the text itself prevents later database JSON formatting changes from altering the stored bytes. The hash verifies byte integrity; it is not an external digital signature. Download format: liyanna.issued-invoice.v1. Original review-event identity, invoice date and prep timestamp remain distinct from the issuance actor/timestamp.
+
+RLS and security-definer RPCs enforce current-owner access. Staff, foreign businesses and anonymous roles cannot read or mutate these records. Browser roles and the dispatcher cannot directly insert, update or delete issuance/void history. Scope and mutation-response checks fail closed; an uncertain response directs the owner to reload before retrying. Customer delivery and financial posting remain false. No application code automatically issues real user invoices.
+
+## Migration and validation
+
+Additive migration: database/migrations/20261203110000_invoice_issuance_records.sql. It depends on the existing preparation and owner review approval migrations, not the inactive dispatcher migration. It adds immutable issuance/void tables, an issuance RPC and bounded history RPC. Existing drafts, review events and old deployed code remain compatible. The business foreign keys preserve issuance history and prevent hard deletion of a business with issued records. Rollback the application without deleting these records. Server backup coverage must include both tables and the preparation/approval records they reference; device JSON exports do not cover them.
+
+Local release checks, TypeScript, all 299 automated tests (142 Node and 157 Vitest), production build and runtime smoke passed. The issuance database tests cover explicit confirmation, exact retry, Unicode snapshot integrity, stale/revoked consent, draft removal, document/number duplication, void reason conflicts, changed ownership and role isolation. The history tests page 22 records without duplicates after draft removal. Client tests enforce response scope, checksum, state, bounded history and matching void IDs/reasons. Browser acceptance adds issue, JSON download/hash, status reload, confirmed void and historical retrieval using synthetic Auth/RPC fixtures. GitHub browser validation, actual database rollback acceptance and protected preview deployment are the next release gates for this source.
+
+Real-owner passkey acceptance, external source ownership, verified customer/income/tax mappings, financial posting/reversal/reconciliation, customer delivery, backups and pilot acceptance remain open. Existing sender/receiver contracts remain review-only and do not consume this issuance record as permission to post.

@@ -12,7 +12,7 @@ Complete actual LIYANNA and FINBASE owner sign-in/recovery, verify source owners
 
 Owner review consent is now deployed to the protected preview with exact-snapshot approval/revocation and audit history; see FINBASE-OWNER-REVIEW-APPROVAL.md. This remains review-only and does not establish issuance, delivery permission or verified accounting mappings.
 
-Define when a draft becomes an issued invoice. Bind approval to exact document and mapping revisions; verify customer, income and tax accounts. Develop controlled posting/reversal and reconciliation only after those rules pass. Current events remain review-only and sourceOwnershipVerified=false, postingAuthorized=false.
+The source now implements owner-confirmed immutable issuance snapshots, unique document/number reservations, retained void reasons, checksummed downloads and independent paginated history; see INVOICE-ISSUANCE.md. Verify customer, income and tax accounts next, bound to exact issuance and mapping revisions. Develop controlled posting/reversal and reconciliation only after those rules pass. Current events remain review-only and sourceOwnershipVerified=false, postingAuthorized=false.
 
 ## 3. Production-specific operations
 

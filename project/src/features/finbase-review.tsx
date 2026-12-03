@@ -5,6 +5,8 @@ import {destinationOperation,type Destination} from '../cloud/finbase-destinatio
 import {readReviewReceipts,prepareReviewEvent,reviewPreparationError,type ReviewReceipt} from '../cloud/finbase-review';
 import {downloadFile} from '../storage/backup';
 import {FinbaseApproval} from './finbase-approval';
+import {InvoiceIssuancePanel} from './invoice-issuance';
+import {IssuanceHistory} from './issuance-history';
 export function FinbaseReview({data}:{data:WorkspaceSnapshot}){
  const [destination,setDestination]=useState<Destination|null>(null),[receipts,setReceipts]=useState<ReviewReceipt[]>([]);
  const [documentId,setDocumentId]=useState(''),[customerId,setCustomerId]=useState(''),[confirmed,setConfirmed]=useState(false);
@@ -55,6 +57,8 @@ export function FinbaseReview({data}:{data:WorkspaceSnapshot}){
    <span>{receipt.destination.companyLabel} · Destination version {receipt.destinationRevision}</span><br/>
    <button type="button" className="btn" onClick={()=>downloadFile(JSON.stringify(receipt.event),`liyanna-review-event-${receipt.id}.json`)}>Download review event {receipt.event.documentNumber}</button>
    <FinbaseApproval businessId={data.business.id} preparationId={receipt.id} documentNumber={receipt.event.documentNumber}/>
+   <InvoiceIssuancePanel businessId={data.business.id} preparationId={receipt.id} documentId={receipt.event.documentId} documentNumber={receipt.event.documentNumber}/>
   </li>)}</ul>
+  <IssuanceHistory businessId={data.business.id}/>
  </section>;
 }

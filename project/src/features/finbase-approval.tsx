@@ -15,7 +15,7 @@ export function FinbaseApproval({businessId,preparationId,documentNumber}:{busin
   finally{if(operation===generation.current)setBusy(false);}
  }
  return <div role="group" aria-label={`Owner review approval ${documentNumber}`} style={{marginTop:12}}>
-  <p>Owner review approval: <strong>{approval?.status||'Not checked'}</strong>. This records consent for review only. Invoice issuance and accounting posting remain unverified.</p>
+  <p>Owner review approval: <strong>{approval?.status||'Not checked'}</strong>. This records consent for review only. Use the separate issuance action to record an issued snapshot. Accounting posting remains disabled.</p>
   <button type="button" className="btn" disabled={busy} onClick={()=>void run('read')}>Check approval {documentNumber}</button>
   {approval&&approval.status!=='revoked'&&<>
    <label style={{display:'block',marginTop:8}}><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> {approval.history.length?'I confirm permanent revocation of this review approval.':'I approve this exact cloud invoice, customer and destination for review only.'}</label>

@@ -183,3 +183,8 @@ Added owner-only, exact-snapshot review consent with separate explicit approval/
 
 
 The additive approval migration is applied to the isolated Neon sandbox and LIYANNA Supabase. Actual Supabase rollback testing passed owner confirmation/retry/revocation, stale destination, immutable audit and role isolation; zero synthetic users or approvals remain. RLS and privilege inspection passed. READY Vercel preview dpl_DwUJAqP6orDPgFnpnGPwH5T5rraC serves runtime 149340e51813d5e58f826ab17b291b08bb294ae4. Homepage/health/readiness fetches returned HTTP 200 and worker GET returned 405. The protected preview alias now points to this deployment. Existing deployment dpl_91HBcgUxukWL1ncCQgutgdx8xKhx is the compatible application rollback target. Real-owner passkey acceptance and customer launch remain pending; no production delivery or posting was activated.
+
+
+## 3 December 2026 — immutable invoice issuance source
+
+Added explicit owner-confirmed issuance from a current approved review snapshot, one immutable issued identity per business/document and invoice number, SHA-256 checked source downloads, separate confirmed voids with retained reasons and independent paginated history. Working drafts can change while the issued record stays immutable. Local release checks, TypeScript, all 299 application tests, production build and runtime smoke passed. Issuance does not send invoices or authorize accounting posting; existing sender/receiver contracts remain review-only. See docs/INVOICE-ISSUANCE.md for release gates and limitations.
