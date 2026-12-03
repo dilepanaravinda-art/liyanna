@@ -10,13 +10,13 @@ Complete actual LIYANNA and FINBASE owner sign-in/recovery, verify source owners
 
 ## 2. Issuance and accounting controls
 
-Owner review consent now has an exact-snapshot approval/revocation implementation and audit UI; see FINBASE-OWNER-REVIEW-APPROVAL.md. This remains review-only and does not establish issuance, delivery permission or verified accounting mappings.
+Owner review consent is now deployed to the protected preview with exact-snapshot approval/revocation and audit history; see FINBASE-OWNER-REVIEW-APPROVAL.md. This remains review-only and does not establish issuance, delivery permission or verified accounting mappings.
 
 Define when a draft becomes an issued invoice. Bind approval to exact document and mapping revisions; verify customer, income and tax accounts. Develop controlled posting/reversal and reconciliation only after those rules pass. Current events remain review-only and sourceOwnershipVerified=false, postingAuthorized=false.
 
 ## 3. Production-specific operations
 
-Review production migration and a restricted worker identity, install separately scoped short-lived credentials, add owner-visible delivery history/alerts and verify backups/recovery of preparations, attempts and receipts. Keep production delivery disabled until acceptance. The production ledger migration has not been applied.
+The owner review approval migration is applied; the separate dispatch ledger remains unapplied in production. Review that dispatch migration and a restricted worker identity, install separately scoped short-lived credentials, add owner-visible delivery history/alerts and verify backups/recovery of preparations, attempts and receipts. Keep production delivery disabled until acceptance. The production ledger migration has not been applied.
 
 ## 4. Selected pilot
 
