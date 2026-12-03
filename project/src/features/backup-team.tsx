@@ -1,5 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import { LegacyRecords } from "./legacy-records";
+import {CloudRecordsBackup} from './records-backup';
 import { useState } from "react";
 import {
   HardDrive,
@@ -114,6 +115,7 @@ export function BackupTeam({
           </>
         )}
       </div>
+      {cloudConfigured&&<CloudRecordsBackup key={data.business.id} businessId={data.business.id}/>}
       <LegacyRecords language={data.business.language} onImport={onRestore} />
     </>
   );

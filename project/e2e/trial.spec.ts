@@ -7,7 +7,7 @@ import {createHash} from "node:crypto";
 test("sign in, setup, save/reopen, download PDF and sign out", async ({ page }) => {
  const user = { id: "96e0bfb7-515e-4ff5-99bb-9ce9dac95983", aud: "authenticated", role: "authenticated", email: "trial@example.invalid", created_at: new Date().toISOString(), app_metadata: {}, user_metadata: {} };
  const jwt = [btoa(JSON.stringify({alg:"HS256",typ:"JWT"})),btoa(JSON.stringify({sub:user.id,exp:Math.floor(Date.now()/1000)+3600})), "test"].join(".");
- let destination:any=null;let reviewReceipt:any=null;let approval:any=null;let issuance:any=null;
+ let destination:any=null;let reviewReceipt:any=null;let approval:any=null;let issuance:any=null;let recordsBackup:any=null;
  await page.route("https://liyanna-browser-test.supabase.co/**", async route => {
    const path = new URL(route.request().url()).pathname;
    if(path.endsWith('/rpc/liyanna_finbase_destination')) {
@@ -18,6 +18,18 @@ test("sign in, setup, save/reopen, download PDF and sign out", async ({ page }) 
        destination={...destination,revision:destination.revision+1,status:input.p_action==='save'?'draft':'revoked',config:input.p_config??destination.config,updatedAt:new Date().toISOString()};
      }
      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(destination)});
+   }
+   if(path.endsWith('/rpc/liyanna_records_backup')) {
+    const input=route.request().postDataJSON();
+    if(input.p_action==='create'&&!recordsBackup){
+     const names=['liyanna_businesses','liyanna_customers','liyanna_documents','liyanna_finbase_destinations','liyanna_finbase_destination_audit','liyanna_finbase_review_preparations','liyanna_finbase_review_approvals','liyanna_invoice_issuances','liyanna_invoice_voids'];
+     const tables=Object.fromEntries(names.map(name=>[name,name==='liyanna_businesses'?[{id:input.p_business}]:[]]));
+     const tableCounts=Object.fromEntries(names.map(name=>[name,tables[name].length]));
+     const canonical=JSON.stringify({schemaVersion:'liyanna.cloud-records.v1',businessId:input.p_business,sourceRevision:1,capturedAt:new Date().toISOString(),restoreMode:'isolated-only',postingAuthorized:false,tables,tableCounts,dispatchArchive:{installed:false,dispatches:[],attempts:[]},excluded:['authentication','credentials']});
+     recordsBackup={businessId:input.p_business,metadata:{id:crypto.randomUUID(),createdAt:new Date().toISOString(),createdBy:user.id,sourceRevision:1,sha256:createHash('sha256').update(canonical).digest('hex'),bytes:Buffer.byteLength(canonical),tableCounts},canonical,postingAuthorized:false};
+    }
+    const body=input.p_action==='list'?{businessId:input.p_business,backups:recordsBackup?[recordsBackup.metadata]:[],postingAuthorized:false}:input.p_action==='create'?{...recordsBackup,canonical:null}:recordsBackup;
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
    }
    if(path.endsWith('/rpc/liyanna_invoice_issuance_history')) {
     const input=route.request().postDataJSON(),record=issuance?.record;
@@ -188,6 +200,16 @@ test("sign in, setup, save/reopen, download PDF and sign out", async ({ page }) 
  expect(snapshot.origin).toBe("device");
  expect(snapshot.invoices).toHaveLength(1);
  expect(snapshot.invoices[0].totals.total).toBe("125.50");
+ await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Backup & team',exact:true}).click();
+ const recordsPanel=page.getByRole('region',{name:'Cloud records backup',exact:true});
+ await recordsPanel.getByRole('button',{name:'Create cloud records snapshot',exact:true}).click();
+ await expect(recordsPanel.getByRole('button',{name:/Download cloud records/})).toBeVisible();
+ await recordsPanel.getByRole('button',{name:'Reload cloud record backups',exact:true}).click();
+ const archiveDownload=page.waitForEvent('download');await recordsPanel.getByRole('button',{name:/Download cloud records/}).click();
+ const archiveFile=await archiveDownload;const archive=JSON.parse(await readFile((await archiveFile.path())!,'utf8'));
+ expect(archive.schemaVersion).toBe('liyanna.cloud-records-export.v1');
+ expect(createHash('sha256').update(archive.canonical).digest('hex')).toBe(archive.metadata.sha256);
+ expect(JSON.parse(archive.canonical).restoreMode).toBe('isolated-only');expect(archive.postingAuthorized).toBe(false);
  await page.getByRole("button",{name:"Sign out",exact:true}).first().click();
  await expect(page.getByRole("heading",{name:"Sign in to Liyanna"})).toBeVisible();
 });

@@ -191,3 +191,8 @@ Added explicit owner-confirmed issuance from a current approved review snapshot,
 
 
 Runtime 13794350647bff293ae47ffd7a403f8db303c8fc passed full-source CI 47112364232 and all five Chromium scenarios in 47112364374. The additive issuance/history migration is applied in the isolated Neon sandbox and LIYANNA Supabase. Actual PostgreSQL rollback acceptance passed, with independent zero-fixture, RLS and privilege checks. READY preview dpl_H1JoPhYNg9ZY1ftSuRUNxe4TMu8W now serves the protected preview alias; homepage/health/readiness fetches returned 200 and worker GET returned 405. The previous preview is the compatible rollback target. Owner-session acceptance, account mappings, customer delivery, server backups and pilot readiness remain open. No real invoices were issued/voided, production dispatch activated or accounting entries posted by this release workflow.
+
+
+## 3 December 2026 — consistent cloud-record snapshots and isolated recovery source
+
+Added owner-only immutable cloud record snapshots covering nine workspace/review/issuance tables, checksum-verified downloads, idempotent creation and bounded retention. Added an administrator-only restore function restricted to separately named empty databases, with schema/scope/count/constraint validation and atomic failure. Optional transport history excludes live leases and is not restored as active state. Local release checks, TypeScript, 312 tests, production build and runtime smoke passed. The actual Neon cross-database synthetic recovery drill matched every restored row and rolled back all fixtures. See docs/CLOUD-RECORDS-RECOVERY.md for limitations and remaining browser/deployment gates. FINBASE account prerequisites were audited; verified accounting mappings and posting remain open.
