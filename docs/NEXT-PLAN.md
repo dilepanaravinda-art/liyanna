@@ -12,11 +12,11 @@ Complete actual LIYANNA and FINBASE owner sign-in/recovery, verify source owners
 
 Owner review consent is now deployed to the protected preview with exact-snapshot approval/revocation and audit history; see FINBASE-OWNER-REVIEW-APPROVAL.md. This remains review-only and does not establish issuance, delivery permission or verified accounting mappings.
 
-The source now implements owner-confirmed immutable issuance snapshots, unique document/number reservations, retained void reasons, checksummed downloads and independent paginated history; see INVOICE-ISSUANCE.md. Verify customer, income and tax accounts next, bound to exact issuance and mapping revisions. Develop controlled posting/reversal and reconciliation only after those rules pass. Current events remain review-only and sourceOwnershipVerified=false, postingAuthorized=false.
+The protected preview now implements owner-confirmed immutable issuance snapshots, unique document/number reservations, retained void reasons, checksummed downloads and independent paginated history; see INVOICE-ISSUANCE.md. Verify customer, income and tax accounts next, bound to exact issuance and mapping revisions. Develop controlled posting/reversal and reconciliation only after those rules pass. Transport events remain review-only with sourceOwnershipVerified=false and postingAuthorized=false; the separate issuance record is not a posting grant.
 
 ## 3. Production-specific operations
 
-The owner review approval migration is applied; the separate dispatch ledger remains unapplied in production. Review that dispatch migration and a restricted worker identity, install separately scoped short-lived credentials, add owner-visible delivery history/alerts and verify backups/recovery of preparations, attempts and receipts. Keep production delivery disabled until acceptance. The production ledger migration has not been applied.
+The owner review approval and issuance/history migrations are applied; the separate dispatch ledger remains unapplied in production. Review that dispatch migration and a restricted worker identity, install separately scoped short-lived credentials, add owner-visible delivery history/alerts and verify backups/recovery of preparations, approvals, issuance/void history, attempts and receipts. Keep production delivery disabled until acceptance. The production ledger migration has not been applied.
 
 ## 4. Selected pilot
 
